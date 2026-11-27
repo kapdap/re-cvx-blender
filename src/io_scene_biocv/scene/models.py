@@ -127,15 +127,6 @@ def _parse_table_skins(rdx, table, mlb_list):
     return per
 
 
-def _stiff_set(weights_dict):
-    out = set()
-    for weights in weights_dict.values():
-        for bone, w in weights:
-            if w < 1.0:
-                out.add(bone)
-    return out
-
-
 def _display_score(mlb_data):
     if mlb_data is None:
         return (-1, -1, -1)
@@ -213,7 +204,7 @@ def _new_mesh_object(name, mesh, tcoll, parent, hidden):
     return mobj
 
 
-def _assign_vertex_groups(mobj, weights, bone_names):
+def _assign_vertex_groups(mobj, weights, bone_names, bone_parent):
     groups = {}
 
     def _group(name):
@@ -225,11 +216,6 @@ def _assign_vertex_groups(mobj, weights, bone_names):
             groups[name] = g
         return g
 
-    def _stiff_name(bn):
-        if bn.startswith("NODE_"):
-            return bn.replace("NODE_", "STIFF_", 1)
-        return f"STIFF_{bn}"
-
     batched = {}
     for vi, (bone, w) in enumerate(weights):
         bn = bone_names.get(bone)
@@ -239,7 +225,9 @@ def _assign_vertex_groups(mobj, weights, bone_names):
             batched.setdefault((bn, 1.0), []).append(vi)
         else:
             batched.setdefault((bn, w), []).append(vi)
-            batched.setdefault((_stiff_name(bn), 1.0 - w), []).append(vi)
+            pn = bone_names.get((bone_parent or {}).get(bone))
+            if pn is not None:
+                batched.setdefault((pn, 1.0 - w), []).append(vi)
     for (name, w), idxs in batched.items():
         try:
             _group(name).add(idxs, w, "REPLACE")
@@ -323,6 +311,7 @@ def _import_skinned(
     arm_obj,
     bone_names,
     bone_worlds,
+    bone_parent,
     skin_weights,
     tex_repo,
     tex_assign,
@@ -365,7 +354,7 @@ def _import_skinned(
         mod = mobj.modifiers.new(name="Armature", type="ARMATURE")
         mod.object = arm_obj
         if weights is not None:
-            _assign_vertex_groups(mobj, weights, bone_names)
+            _assign_vertex_groups(mobj, weights, bone_names, bone_parent)
         if len(mobj.vertex_groups) == 0 and bone_names:
             fallback = next(iter(bone_names.values()))
             g = mobj.vertex_groups.new(name=fallback)
@@ -553,7 +542,6 @@ def import_models(stem, rdx, root, tex_repo, kinds, apply_motions, rom_mtn):
                     is_room,
                     xform,
                     tcoll,
-                    _stiff_set(rig_weights),
                 )
                 arms[ti] = (arm_obj, bone_names, arm_parent, mlb_list[rig_bi].objects)
             except (ValueError, RuntimeError) as exc:
@@ -585,6 +573,7 @@ def import_models(stem, rdx, root, tex_repo, kinds, apply_motions, rom_mtn):
                     arm_obj,
                     bone_names,
                     bone_worlds,
+                    arm_parent,
                     rig_weights,
                     tex_repo,
                     tex_assign,
@@ -597,19 +586,19 @@ def import_models(stem, rdx, root, tex_repo, kinds, apply_motions, rom_mtn):
                 if _skeleton_compatible(mlb_list[rig_bi], mlb_data):
                     own_w = per[bi] if bi < len(per) and per[bi] else rig_weights
                     arm, names, arm_worlds = arm_obj, bone_names, bone_worlds
+                    arm_par = arm_parent
                     hide = False
                 else:
                     if not [*_iter_meshable(mlb_data)]:
                         continue
                     own_w = per[bi] if bi < len(per) else {}
                     try:
-                        var_arm, var_names, var_worlds, _ = build_armature(
+                        var_arm, var_names, var_worlds, var_parent = build_armature(
                             f"{node_prefix}_{ti:03d}_{bi}",
                             mlb_data,
                             is_room,
                             xform,
                             tcoll,
-                            _stiff_set(own_w),
                         )
                     except (ValueError, RuntimeError) as exc:
                         print(
@@ -617,6 +606,7 @@ def import_models(stem, rdx, root, tex_repo, kinds, apply_motions, rom_mtn):
                         )
                         continue
                     arm, names, arm_worlds = var_arm, var_names, var_worlds
+                    arm_par = var_parent
                     hide = True
                 created = _import_skinned(
                     stem,
@@ -629,6 +619,7 @@ def import_models(stem, rdx, root, tex_repo, kinds, apply_motions, rom_mtn):
                     arm,
                     names,
                     arm_worlds,
+                    arm_par,
                     own_w,
                     tex_repo,
                     tex_assign,

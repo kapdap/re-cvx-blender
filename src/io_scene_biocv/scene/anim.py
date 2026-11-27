@@ -23,7 +23,7 @@ def _resolve_segments(segments, targets):
     return covered, frm_num, flg
 
 
-def _rig_data(arm_obj, bone_names, parent, objects, stiff_of):
+def _rig_data(arm_obj, bone_names, parent, objects):
     bpos = {}
     if objects:
         for o in objects:
@@ -36,19 +36,14 @@ def _rig_data(arm_obj, bone_names, parent, objects, stiff_of):
             rest_inv[i] = (rp.inverted() @ r).inverted()
         else:
             rest_inv[i] = r.inverted()
-    live_stiff = {}
-    for idx, sname in (stiff_of or {}).items():
-        if arm_obj.pose.bones.get(sname) is not None:
-            live_stiff[idx] = sname
-    return bpos, rest_inv, live_stiff
+    return bpos, rest_inv
 
 
-def _take_values(bone_names, bpos, rest_inv, live_stiff, covered, frm_num, slow):
+def _take_values(bone_names, bpos, rest_inv, covered, frm_num, slow):
     out = {}
     count = frm_num + (1 if slow else 0)
     ne = ninja_euler
     zero3 = (0.0, 0.0, 0.0)
-    zero6 = [0.0] * count
 
     def emit(bone_name, path, ch, vals):
         out[(bone_name, path, ch)] = vals
@@ -56,7 +51,6 @@ def _take_values(bone_names, bpos, rest_inv, live_stiff, covered, frm_num, slow)
     for i in bone_names:
         bn = bone_names[i]
         ri = rest_inv[i]
-        sname = live_stiff.get(i)
         entry = covered.get(i)
         if entry is None:
             bp = bpos.get(i, zero3)
@@ -70,12 +64,6 @@ def _take_values(bone_names, bpos, rest_inv, live_stiff, covered, frm_num, slow)
                 emit(bn, "location", c, [v] * count)
             for c, v in enumerate((e.x, e.y, e.z)):
                 emit(bn, "rotation_euler", c, [v] * count)
-            if sname is not None:
-                s = ne(0, 0, 0)
-                for c in range(3):
-                    emit(sname, "location", c, zero6)
-                for c, v in enumerate((s.x, s.y, s.z)):
-                    emit(sname, "rotation_euler", c, [v] * count)
             continue
         pos, ang = entry
         bp = bpos.get(i, zero3)
@@ -93,12 +81,6 @@ def _take_values(bone_names, bpos, rest_inv, live_stiff, covered, frm_num, slow)
         ex = []
         ey = []
         ez = []
-        if sname is None:
-            sxs = sys = sez = None
-        else:
-            sxs = []
-            sys = []
-            sez = []
         for f in range(frm_num):
             p = pos[f]
             a = ang[f]
@@ -114,11 +96,6 @@ def _take_values(bone_names, bpos, rest_inv, live_stiff, covered, frm_num, slow)
             ex.append(e.x)
             ey.append(e.y)
             ez.append(e.z)
-            if sxs is not None:
-                s = ne(-a[0], -a[1], -a[2])
-                sxs.append(s.x)
-                sys.append(s.y)
-                sez.append(s.z)
         if slow:
             lx.append(lx[0])
             ly.append(ly[0])
@@ -132,12 +109,6 @@ def _take_values(bone_names, bpos, rest_inv, live_stiff, covered, frm_num, slow)
         emit(bn, "rotation_euler", 0, ex)
         emit(bn, "rotation_euler", 1, ey)
         emit(bn, "rotation_euler", 2, ez)
-        if sname is not None:
-            for c in range(3):
-                emit(sname, "location", c, zero6)
-            emit(sname, "rotation_euler", 0, sxs + [sxs[0]] if slow else sxs)
-            emit(sname, "rotation_euler", 1, sys + [sys[0]] if slow else sys)
-            emit(sname, "rotation_euler", 2, sez + [sez[0]] if slow else sez)
     return out, count
 
 
@@ -186,16 +157,12 @@ def _write_action(arm_obj, bone_names, name, curves):
     return action
 
 
-def build_combined(
-    arm_obj, bone_names, parent, objects, takes, name, targets, stiff_of
-):
+def build_combined(arm_obj, bone_names, parent, objects, takes, name, targets):
     if targets is None:
         targets = sorted(bone_names.keys())
     if not takes:
         return None, 0
-    bpos, rest_inv, live_stiff = _rig_data(
-        arm_obj, bone_names, parent, objects, stiff_of
-    )
+    bpos, rest_inv = _rig_data(arm_obj, bone_names, parent, objects)
     curves = {}
     offset = 0
     resolved = 0
@@ -205,7 +172,7 @@ def build_combined(
             continue
         covered, frm_num, flg = taken
         vals, count = _take_values(
-            bone_names, bpos, rest_inv, live_stiff, covered, frm_num, bool(flg & 0x20)
+            bone_names, bpos, rest_inv, covered, frm_num, bool(flg & 0x20)
         )
         for key, v in vals.items():
             fr, vv = curves.get(key, ([], []))
@@ -219,20 +186,16 @@ def build_combined(
     return _write_action(arm_obj, bone_names, name, curves), resolved
 
 
-def build_motion(
-    arm_obj, bone_names, parent, objects, segments, name, targets, stiff_of
-):
+def build_motion(arm_obj, bone_names, parent, objects, segments, name, targets):
     if targets is None:
         targets = sorted(bone_names.keys())
     resolved = _resolve_segments(segments, targets)
     if resolved is None:
         return None
     covered, frm_num, flg = resolved
-    bpos, rest_inv, live_stiff = _rig_data(
-        arm_obj, bone_names, parent, objects, stiff_of
-    )
+    bpos, rest_inv = _rig_data(arm_obj, bone_names, parent, objects)
     vals, count = _take_values(
-        bone_names, bpos, rest_inv, live_stiff, covered, frm_num, bool(flg & 0x20)
+        bone_names, bpos, rest_inv, covered, frm_num, bool(flg & 0x20)
     )
     frames = [float(x) for x in range(1, count + 1)]
     curves = {}

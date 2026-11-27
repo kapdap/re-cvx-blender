@@ -85,8 +85,6 @@ def _import_strips(
     aid,
     rig_n,
     targets,
-    stiff_of,
-    stiff_key,
     parsed,
     pairs,
     linked,
@@ -97,7 +95,7 @@ def _import_strips(
 ):
     failed = 0
     for t, segments in _actor_segments(parsed, pairs, linked):
-        key = (aid, rig_n, len(targets), len(segments), stiff_key, t)
+        key = (aid, rig_n, len(targets), len(segments), t)
         cached = actions.get(key)
         if cached is None:
             action = build_motion(
@@ -108,7 +106,6 @@ def _import_strips(
                 segments,
                 f"{stem}ACT_{idx:03d}_{t:03d}",
                 targets,
-                stiff_of,
             )
             if action is None:
                 failed += 1
@@ -121,7 +118,7 @@ def _import_strips(
         arm_tracks.append(_new_track(arm_obj, action, slot))
     room, skipped = _wanted_room_takes(rparsed, wanted)
     for t in room:
-        key = (aid, rig_n, len(targets), stiff_key, "room", t)
+        key = (aid, rig_n, len(targets), "room", t)
         cached = actions.get(key)
         if cached is None:
             action = build_motion(
@@ -132,7 +129,6 @@ def _import_strips(
                 [(rparsed[t], 0)],
                 f"{stem}ACT_{idx:03d}_room_{t:03d}",
                 targets,
-                stiff_of,
             )
             if action is None:
                 failed += 1
@@ -156,8 +152,6 @@ def _import_single(
     aid,
     rig_n,
     targets,
-    stiff_of,
-    stiff_key,
     parsed,
     pairs,
     linked,
@@ -177,7 +171,7 @@ def _import_single(
         ids.append(("r", t))
     failed = 0
     if segs:
-        key = (aid, rig_n, len(targets), stiff_key, tuple(ids))
+        key = (aid, rig_n, len(targets), tuple(ids))
         cached = actions.get(key)
         if cached is None:
             action, resolved = build_combined(
@@ -188,7 +182,6 @@ def _import_single(
                 segs,
                 f"{stem}ACT_{idx:03d}",
                 targets,
-                stiff_of,
             )
             failed = len(segs) - resolved
             if action is not None:
@@ -225,12 +218,6 @@ def import_motions(stem, rdx, table_arms, ene_mtn, rom_mtn, mtn_layout):
         rig_n = len(bone_names)
         has_mask = bool(rdx.models[ti].masks)
         targets = motion_targets(rig_n, aid, has_mask)
-        stiff_of = {}
-        for bi2 in bone_names:
-            sname = f"STIFF_{bi2:03d}"
-            if arm_obj.pose.bones.get(sname) is not None:
-                stiff_of[bi2] = sname
-        stiff_key = tuple(sorted(stiff_of.items()))
         parsed, dropped = _parse_bins(actor_bins, rdx)
         total = len(actor_bins) + len(room_pool)
         pairs = _link_pairs(parsed) if aid == 1 else {}
@@ -249,8 +236,6 @@ def import_motions(stem, rdx, table_arms, ene_mtn, rom_mtn, mtn_layout):
             aid,
             rig_n,
             targets,
-            stiff_of,
-            stiff_key,
             parsed,
             pairs,
             linked,
